@@ -151,6 +151,20 @@ test("metaLine combines counts", () => {
   assert.equal(Model.metaLine(idle), "1 server");
 });
 
+test("heroDetail short status pill", () => {
+  assert.equal(Model.heroDetail(null), "\u2026");
+  assert.equal(Model.heroDetail(Model.parseLine(JSON.stringify({ state: "error", error: "x" }))), "Error");
+  assert.equal(Model.heroDetail(Model.parseLine(JSON.stringify(sampleStatus()))), "Active");
+  const idle = Model.parseLine(JSON.stringify(sampleStatus({
+    servers: [{ name: "home", url: "u", online: true, running: 0, queued: 0, failed: 0, apps: [] }],
+  })));
+  assert.equal(Model.heroDetail(idle), "Idle");
+  const offline = Model.parseLine(JSON.stringify(sampleStatus({
+    servers: [{ name: "home", url: "u", online: false, running: 0, queued: 0, failed: 0, apps: [] }],
+  })));
+  assert.equal(Model.heroDetail(offline), "Offline");
+});
+
 test("relativeTime buckets", () => {
   const now = new Date().toISOString();
   assert.equal(Model.relativeTime(now), "just now");
@@ -210,6 +224,28 @@ test("serverLine shows activity or bare host", () => {
   );
   assert.equal(Model.serverLine(status.servers[1]), "prod.example.com");
   assert.equal(Model.serverLine(null), "");
+});
+
+test("serverActivity omits the host", () => {
+  const status = Model.parseLine(JSON.stringify(sampleStatus()));
+  assert.equal(Model.serverActivity(status.servers[0]), "\u27F3 1 \u23F3 2");
+  assert.equal(Model.serverActivity(status.servers[1]), "");
+  assert.equal(Model.serverActivity(null), "");
+});
+
+test("deploymentTitle and deploymentMeta split the row", () => {
+  assert.equal(
+    Model.deploymentTitle({ commitMessage: "ship it", commit: "abcdef1234567890", status: "finished", createdAt: new Date(Date.now() - 5 * 60 * 1000).toISOString() }),
+    "ship it",
+  );
+  assert.match(
+    Model.deploymentMeta({ commitMessage: "ship it", commit: "abcdef1234567890", status: "finished", createdAt: new Date(Date.now() - 5 * 60 * 1000).toISOString() }),
+    /^finished \u00B7 abcdef1 \u00B7 5m ago$/,
+  );
+  assert.equal(Model.deploymentTitle({ commit: "deadbeef", status: "failed" }), "deadbee");
+  assert.equal(Model.deploymentMeta({ commit: "deadbeef", status: "failed" }), "failed");
+  assert.equal(Model.deploymentTitle({ id: 123 }), "#123");
+  assert.equal(Model.deploymentTitle({ status: "queued" }), "queued");
 });
 
 test("deploymentText combines message and sha", () => {

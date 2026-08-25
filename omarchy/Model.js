@@ -140,6 +140,16 @@ function metaLine(status) {
   return parts.join(" \u00B7 ");
 }
 
+// Short status for PanelHero's detail pill ("IDLE", "ACTIVE", "ERROR").
+function heroDetail(status) {
+  if (!status) return "\u2026";
+  if (status.state === "error") return "Error";
+  var t = totals(status);
+  if (t.running > 0 || t.queued > 0) return "Active";
+  if (t.offline > 0 && t.online === 0) return "Offline";
+  return "Idle";
+}
+
 function isIdle(status) {
   if (!status || status.state !== "ok") return false;
   var t = totals(status);
@@ -195,25 +205,61 @@ function hostLabel(url) {
   return slash >= 0 ? u.slice(0, slash) : u;
 }
 
+// Per-server activity caption without the host, e.g. "⟳ 1 · ⏳ 2".
+// Empty when the server is idle or offline.
+function serverActivity(server) {
+  if (!server || !server.online) return "";
+  var r = Number(server.running) || 0;
+  var q = Number(server.queued) || 0;
+  var parts = [];
+  if (r > 0) parts.push("\u27F3 " + r);
+  if (q > 0) parts.push("\u23F3 " + q);
+  return parts.join(" ");
+}
+
 // Server subline: host plus per-server activity, e.g.
 // "coolify.example.com · ⟳ 1 · ⏳ 2".
 function serverLine(server) {
   if (!server) return "";
   var host = hostLabel(server.url);
-  if (!server.online) return host;
-  var r = Number(server.running) || 0;
-  var q = Number(server.queued) || 0;
-  if (r === 0 && q === 0) return host;
-  var parts = [];
-  if (r > 0) parts.push("\u27F3 " + r);
-  if (q > 0) parts.push("\u23F3 " + q);
-  return host + " \u00B7 " + parts.join(" ");
+  var activity = serverActivity(server);
+  return activity === "" ? host : host + " \u00B7 " + activity;
 }
 
 // Collapse runs of whitespace (including newlines in multi-line commit
 // messages) into single spaces, so rows wrap cleanly in one line block.
 function collapseWhitespace(value) {
   return String(value || "").replace(/\s+/g, " ").trim();
+}
+
+// Primary title for a deployment row: commit message, else sha / id /
+// status — never mixes meta into the title (that belongs in deploymentMeta).
+function deploymentTitle(deployment) {
+  var d = deployment || {};
+  var msg = collapseWhitespace(d.commitMessage);
+  if (msg !== "") return msg;
+  var sha = shortSha(d.commit);
+  if (sha !== "") return sha;
+  var id = Number(d.id);
+  if (isFinite(id) && id > 0) return "#" + id;
+  return statusWord(d.status);
+}
+
+// Secondary caption under a deployment title: "running · abcdef1 · 5m ago".
+function deploymentMeta(deployment) {
+  var d = deployment || {};
+  var parts = [];
+  var word = statusWord(d.status);
+  if (word !== "" && word !== "deployment") parts.push(word);
+  var sha = shortSha(d.commit);
+  var msg = collapseWhitespace(d.commitMessage);
+  // Only show the sha in the meta line when the title already took the
+  // message (or when there is no message and the title is the sha itself —
+  // then skip so we do not repeat it).
+  if (sha !== "" && msg !== "") parts.push(sha);
+  var when = relativeTime(d.createdAt);
+  if (when !== "") parts.push(when);
+  return parts.join(" \u00B7 ");
 }
 
 // One-line deployment summary: commit message + short sha, falling back to
@@ -268,9 +314,10 @@ function stripMarkup(value) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    parseLine, totals, labelText, tooltipText, metaLine, isIdle,
-    relativeTime, statusGlyph, isActive, shortSha, hostLabel,
-    serverLine, deploymentText, statusWord, collapseWhitespace,
-    appsWithDeployments, runningAppNames, shortName, stripMarkup
+    parseLine, totals, labelText, tooltipText, metaLine, heroDetail,
+    isIdle, relativeTime, statusGlyph, isActive, shortSha, hostLabel,
+    serverActivity, serverLine, deploymentTitle, deploymentMeta,
+    deploymentText, statusWord, collapseWhitespace, appsWithDeployments,
+    runningAppNames, shortName, stripMarkup
   };
 }
