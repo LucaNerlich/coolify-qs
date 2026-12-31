@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-31
+
+### Added
+
+- Added keyboard navigation for the panel: arrow keys move across rows and
+  server columns, and Enter opens the focused row. Hover and keyboard share
+  one cursor model that scrolls the focused row into view.
+- Added an explicit loading state and contextual error hints in the panel,
+  distinguishing config-file problems from server or API failures.
+- Added Nerd Font state icons in the bar and panel hero (rocket, refresh,
+  hourglass, alert) and matching status glyphs on deployment rows.
+
+### Changed
+
+- Redesigned the bar and panel around Quattro primitives: `BarIconButton`,
+  distinct running/queued/failed colors, fixed-slot deployment status glyphs,
+  explicit `Offline` labels, and a shared `NavRow` component for consistent row
+  insets and padding.
+- Cursor identity now follows stable host and deployment URLs so live
+  refreshes never retarget the focused row; horizontal scroll resets when the
+  panel reopens.
+
+### Fixed
+
+- Fixed bar state display: idle and error states are icon-only, queued-only
+  activity is highlighted, and running names and queued counts render in the
+  bar font beside the state icon instead of emoji.
+- Fixed panel interaction and error handling: hover highlights clear when the
+  pointer leaves, keyboard navigation works without a mouse, and custom
+  `COOLIFY_QS_CONFIG` paths receive the correct config error hint.
+
 ## [1.1.0] - 2026-08-25
 
 ### Changed
