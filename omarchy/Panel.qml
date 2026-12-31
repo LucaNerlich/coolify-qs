@@ -22,12 +22,12 @@ Panel {
 
   readonly property color foreground: bar ? bar.foreground : Color.foreground
   readonly property color urgent: bar ? bar.urgent : Color.urgent
-  readonly property color active: Color.bar.active
-  readonly property color dim: Qt.darker(foreground, 1.55)
   readonly property color accent: Color.accent
+  readonly property color warning: Color.warning
+  readonly property color dim: Qt.darker(foreground, 1.55)
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
 
-  // Per-server column width. Long commit messages wrap/elide inside it.
+  // Per-server column width. Long commit messages wrap inside it.
   readonly property int serverColumnWidth: Style.space(320)
 
   readonly property var status: hasWatcher ? (watcher.status || null) : null
@@ -35,9 +35,13 @@ Panel {
   readonly property var servers: status !== null && status.state === "ok"
     ? status.servers : []
 
-  // Lightweight cursor model: mouse hover paints one CursorSurface at a
-  // time. Keyboard ↑/↓ still scroll the flickable; Enter opens the row.
+  // One cursor model shared by mouse hover and keyboard arrows. Exactly one
+  // row is highlighted at a time; ids match Model.navigableRows so arrow keys
+  // can move between columns and rows without a second index registry.
   property bool cursorActive: false
+  property bool cursorByMouse: false
+  property int cursorServer: 0
+  property int cursorRow: 0
   property string cursorId: ""
   property string cursorUrl: ""
 
@@ -52,22 +56,6 @@ Panel {
     return false
   }
 
-  function setCursor(id, url) {
-    root.cursorActive = true
-    root.cursorId = String(id || "")
-    root.cursorUrl = String(url || "")
-  }
-
-  function activateCursor() {
-    if (root.cursorUrl !== "") root.openUrl(root.cursorUrl)
-  }
-
-  function statusColor(status) {
-    if (Model.isActive(status)) return root.active
-    if (String(status || "") === "failed") return root.urgent
-    return root.dim
-  }
-
   function serverCursorId(serverIndex) {
     return "server:" + serverIndex
   }
@@ -76,12 +64,118 @@ Panel {
     return "dep:" + serverIndex + ":" + appIndex + ":" + depIndex
   }
 
-  onOpenedChanged: if (opened) {
+  function serverRows(serverIndex) {
+    return Model.navigableRows(root.servers[serverIndex], serverIndex)
+  }
+
+  function focusCursor(id, fallbackUrl, viaMouse) {
+    var wanted = String(id || "")
+    for (var s = 0; s < root.servers.length; s++) {
+      var rows = root.serverRows(s)
+      for (var r = 0; r < rows.length; r++) {
+        if (String(rows[r].id || "") !== wanted) continue
+        root.cursorActive = true
+        root.cursorByMouse = viaMouse === true
+        root.cursorServer = s
+        root.cursorRow = r
+        root.cursorId = wanted
+        root.cursorUrl = String(rows[r].url || fallbackUrl || "")
+        return true
+      }
+    }
+    return false
+  }
+
+  function setCursorAt(serverIndex, rowIndex, viaMouse) {
+    var rows = root.serverRows(serverIndex)
+    if (rows.length === 0) return false
+    var clampedRow = Math.max(0, Math.min(rowIndex, rows.length - 1))
+    var row = rows[clampedRow]
+    root.cursorActive = true
+    root.cursorByMouse = viaMouse === true
+    root.cursorServer = serverIndex
+    root.cursorRow = clampedRow
+    root.cursorId = String(row.id || "")
+    root.cursorUrl = String(row.url || "")
+    return true
+  }
+
+  function clearCursor() {
     root.cursorActive = false
+    root.cursorByMouse = false
     root.cursorId = ""
     root.cursorUrl = ""
+  }
+
+  function hoverRow(id, url) {
+    root.focusCursor(id, url, true)
+  }
+
+  function leaveRow(id) {
+    if (root.cursorActive && root.cursorByMouse && root.cursorId === id)
+      root.clearCursor()
+  }
+
+  function moveCursor(dx, dy) {
+    if (root.servers.length === 0) return
+    if (!root.cursorActive) {
+      for (var s = 0; s < root.servers.length; s++)
+        if (root.setCursorAt(s, 0, false)) return
+      return
+    }
+    if (dx !== 0) {
+      var nextServer = Math.max(0, Math.min(
+        root.cursorServer + dx, root.servers.length - 1))
+      root.setCursorAt(nextServer, root.cursorRow, false)
+      return
+    }
+    if (dy !== 0)
+      root.setCursorAt(root.cursorServer, root.cursorRow + dy, false)
+  }
+
+  function activateCursor() {
+    if (root.cursorActive && root.cursorUrl !== "") root.openUrl(root.cursorUrl)
+  }
+
+  function syncCursor() {
+    if (!root.cursorActive) return
+    if (!root.focusCursor(root.cursorId, root.cursorUrl, root.cursorByMouse))
+      root.clearCursor()
+  }
+
+  // Keep the keyboard cursor's row inside the scroll viewport, both across
+  // server columns and down a long deployment list.
+  function revealRow(item) {
+    if (!item || !panelFlick) return
+    var pos = item.mapToItem(column, 0, 0)
+    var inset = Style.spacing.lg
+    var maxY = Math.max(0, panelFlick.contentHeight - panelFlick.height)
+    if (pos.y < panelFlick.contentY + inset)
+      panelFlick.contentY = Math.max(0, Math.min(pos.y - inset, maxY))
+    else if (pos.y + item.height > panelFlick.contentY + panelFlick.height - inset)
+      panelFlick.contentY = Math.max(0, Math.min(
+        pos.y + item.height - panelFlick.height + inset, maxY))
+    var maxX = Math.max(0, panelFlick.contentWidth - panelFlick.width)
+    if (pos.x < panelFlick.contentX + inset)
+      panelFlick.contentX = Math.max(0, Math.min(pos.x - inset, maxX))
+    else if (pos.x + item.width > panelFlick.contentX + panelFlick.width - inset)
+      panelFlick.contentX = Math.max(0, Math.min(
+        pos.x + item.width - panelFlick.width + inset, maxX))
+  }
+
+  function statusColor(status) {
+    var s = String(status || "")
+    if (s === "failed") return root.urgent
+    if (s === "queued") return root.warning
+    if (s === "in_progress") return root.accent
+    return root.dim
+  }
+
+  onOpenedChanged: if (opened) {
+    root.clearCursor()
     if (panelFlick) panelFlick.contentY = 0
   }
+  onServersChanged: root.syncCursor()
 
   KeyboardPanel {
     id: panel
@@ -104,10 +198,7 @@ Panel {
       onTabRequested: function(direction) { root.switchPanel(direction) }
       onActivateRequested: root.activateCursor()
       onMoveRequested: function(dx, dy) {
-        if (dy === 0) return
-        panelFlick.contentY = Math.max(0, Math.min(
-          panelFlick.contentY + dy * Style.space(44),
-          Math.max(0, panelFlick.contentHeight - panelFlick.height)))
+        root.moveCursor(dx, dy)
       }
 
       Flickable {
@@ -131,17 +222,16 @@ Panel {
             width: parent.width
             title: "Coolify"
             meta: Model.metaLine(root.status)
-            // Short pill — long copy used to inflate the hero and fight
-            // the title. Errors still surface below the hero.
+            // Short status pill; errors and loading use the body below.
             detail: Model.stripMarkup(Model.heroDetail(root.status))
             foreground: root.foreground
             fontFamily: root.fontFamily
 
             iconComponent: Component {
               Text {
-                // nf-md-rocket-launch — matches Quattro's Nerd Font icons
-                // instead of the bar's emoji glyph.
-                text: "󰓅"
+                // Same state icon family as the bar: rocket idle, refresh
+                // running, hourglass queued, alert on error.
+                text: Model.barIcon(root.status)
                 textFormat: Text.PlainText
                 color: root.isError ? root.urgent : root.foreground
                 font.family: root.fontFamily
@@ -150,42 +240,67 @@ Panel {
             }
           }
 
-          Text {
+          PanelSeparator {
             width: parent.width
-            visible: root.isError
-            text: Model.stripMarkup(root.status && root.status.error
-              ? root.status.error : "Config error")
-            textFormat: Text.PlainText
-            color: root.urgent
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.body
-            wrapMode: Text.WordWrap
+            foreground: root.foreground
           }
 
-          Text {
+          // Loading, config error, and no-server states live in one stack so
+          // the hero keeps a stable place above them.
+          Column {
             width: parent.width
-            visible: root.isError
-            text: "Create ~/.config/coolify-qs/config.json with your servers and tokens."
-            textFormat: Text.PlainText
-            color: root.dim
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-            wrapMode: Text.WordWrap
-          }
+            spacing: Style.spacing.sm
+            visible: root.status === null || root.isError || root.servers.length === 0
 
-          Text {
-            width: parent.width
-            visible: root.status !== null && !root.isError && root.servers.length === 0
-            text: "No servers configured."
-            textFormat: Text.PlainText
-            color: root.dim
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.body
+            Text {
+              width: parent.width
+              visible: root.status === null
+              text: "Loading deployments\u2026"
+              textFormat: Text.PlainText
+              color: root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+              wrapMode: Text.WordWrap
+            }
+
+            Text {
+              width: parent.width
+              visible: root.isError
+              text: Model.stripMarkup(root.status && root.status.error
+                ? root.status.error : "Config error")
+              textFormat: Text.PlainText
+              color: root.urgent
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+              wrapMode: Text.WordWrap
+            }
+
+            Text {
+              width: parent.width
+              visible: root.isError && text !== ""
+              text: Model.errorHelp(root.status)
+              textFormat: Text.PlainText
+              color: root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+              wrapMode: Text.WordWrap
+            }
+
+            Text {
+              width: parent.width
+              visible: root.status !== null && !root.isError && root.servers.length === 0
+              text: "No servers configured."
+              textFormat: Text.PlainText
+              color: root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+              wrapMode: Text.WordWrap
+            }
           }
 
           Row {
             id: serversRow
-            spacing: Style.space(18)
+            spacing: Style.spacing.huge
             visible: root.servers.length > 0
 
             Repeater {
@@ -195,6 +310,47 @@ Panel {
           }
         }
       }
+    }
+  }
+
+  // Shared chrome for every clickable row: one cursor contract, one height
+  // rule, and one horizontal inset. Host and deployment rows only supply
+  // their content and URL.
+  component NavRow: CursorSurface {
+    id: row
+    property string rowId: ""
+    property string rowUrl: ""
+    readonly property bool clickable: rowUrl !== ""
+    default property alias content: rowContent.data
+
+    width: parent ? parent.width : 0
+    implicitHeight: rowContent.implicitHeight + Style.spacing.rowPaddingX
+    foreground: root.foreground
+    accent: root.accent
+    hasCursor: root.cursorActive && root.cursorId === row.rowId
+    onHasCursorChanged: if (hasCursor) root.revealRow(row)
+
+    MouseArea {
+      anchors.fill: parent
+      hoverEnabled: true
+      enabled: row.clickable
+      cursorShape: row.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor
+      onEntered: if (row.clickable) root.hoverRow(row.rowId, row.rowUrl)
+      onExited: root.leaveRow(row.rowId)
+      onClicked: if (row.clickable) {
+        root.hoverRow(row.rowId, row.rowUrl)
+        root.openUrl(row.rowUrl)
+      }
+    }
+
+    RowLayout {
+      id: rowContent
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      anchors.leftMargin: Style.spacing.controlPaddingX
+      anchors.rightMargin: Style.spacing.controlPaddingX
+      spacing: Style.spacing.xl
     }
   }
 
@@ -212,99 +368,87 @@ Panel {
       readonly property var shownApps: Model.appsWithDeployments(modelData.apps)
       readonly property int hiddenAppCount: (modelData.apps || []).length - shownApps.length
       readonly property string hostId: root.serverCursorId(serverIndex)
+      readonly property string hostUrl: String(modelData.url || "")
       readonly property bool online: modelData.online === true
 
       // ---- Server header -------------------------------------------------
       RowLayout {
         width: parent.width
-        spacing: Style.space(8)
+        spacing: Style.spacing.lg
 
-        // Online / offline pulse.
+        // Online / offline dot; the offline label carries the same state in
+        // text so color is never the only signal.
         Rectangle {
           Layout.alignment: Qt.AlignVCenter
           width: Style.space(8)
           height: Style.space(8)
           radius: width / 2
-          color: serverColumn.online ? root.active : root.urgent
-          opacity: serverColumn.online ? 0.9 : 0.75
+          color: serverColumn.online ? root.accent : root.urgent
+          opacity: serverColumn.online ? 0.8 : 1.0
         }
 
         PanelSectionHeader {
           Layout.fillWidth: true
           foreground: root.foreground
           fontFamily: root.fontFamily
-          text: Model.stripMarkup((serverColumn.online ? "" : "\u2298 ")
-            + (modelData.name || "server")
-            + (serverColumn.online ? "" : " \u2014 offline"))
+          text: Model.stripMarkup(modelData.name || "server")
           elide: Text.ElideRight
           wrapMode: Text.NoWrap
         }
+
+        Text {
+          visible: !serverColumn.online
+          Layout.alignment: Qt.AlignVCenter
+          text: "Offline"
+          textFormat: Text.PlainText
+          color: root.urgent
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          font.bold: true
+        }
       }
 
-      CursorSurface {
+      NavRow {
         id: hostRow
-        width: parent.width
-        implicitHeight: hostContent.implicitHeight + Style.spacing.md * 2
-        foreground: root.foreground
-        accent: root.accent
-        hasCursor: root.cursorActive && root.cursorId === serverColumn.hostId
+        rowId: serverColumn.hostId
+        rowUrl: serverColumn.hostUrl
 
-        MouseArea {
-          anchors.fill: parent
-          hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
-          onEntered: root.setCursor(serverColumn.hostId, modelData.url)
-          onClicked: root.openUrl(modelData.url)
-        }
+        ColumnLayout {
+          Layout.fillWidth: true
+          spacing: Style.spacing.xxs
 
-        RowLayout {
-          id: hostContent
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          anchors.leftMargin: Style.space(10)
-          anchors.rightMargin: Style.space(8)
-          spacing: Style.space(8)
-
-          ColumnLayout {
+          Text {
             Layout.fillWidth: true
-            spacing: Style.space(1)
-
-            Text {
-              Layout.fillWidth: true
-              text: Model.hostLabel(modelData.url)
-              textFormat: Text.PlainText
-              color: root.foreground
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.body
-              elide: Text.ElideRight
-              wrapMode: Text.NoWrap
-            }
-
-            Text {
-              Layout.fillWidth: true
-              visible: serverColumn.online
-              text: {
-                var activity = Model.serverActivity(modelData)
-                return activity !== "" ? activity : "Open in Coolify"
-              }
-              textFormat: Text.PlainText
-              color: root.dim
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-              elide: Text.ElideRight
-              wrapMode: Text.NoWrap
-            }
+            text: Model.hostLabel(serverColumn.modelData.url)
+            textFormat: Text.PlainText
+            color: root.foreground
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.body
+            elide: Text.ElideRight
+            wrapMode: Text.NoWrap
           }
 
           Text {
-            text: "󰏌"
+            Layout.fillWidth: true
+            visible: text !== ""
+            text: Model.serverActivity(serverColumn.modelData)
             textFormat: Text.PlainText
             color: root.dim
             font.family: root.fontFamily
-            font.pixelSize: Style.font.icon
-            Layout.alignment: Qt.AlignVCenter
+            font.pixelSize: Style.font.caption
+            elide: Text.ElideRight
+            wrapMode: Text.NoWrap
           }
+        }
+
+        Text {
+          visible: hostRow.clickable
+          text: "󰏌"
+          textFormat: Text.PlainText
+          color: hostRow.hasCursor ? root.foreground : root.dim
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.icon
+          Layout.alignment: Qt.AlignVCenter
         }
       }
 
@@ -342,11 +486,12 @@ Panel {
         width: parent.width
         visible: serverColumn.online && serverColumn.shownApps.length === 0
           && serverColumn.hiddenAppCount === 0
-        text: "No recent deployments"
+        text: "No apps on this server"
         textFormat: Text.PlainText
         color: root.dim
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption
+        wrapMode: Text.WordWrap
       }
     }
   }
@@ -357,7 +502,6 @@ Panel {
       id: appColumn
       width: root.serverColumnWidth
       spacing: Style.spacing.md
-      topPadding: Style.space(4)
 
       required property var modelData
       required property int index
@@ -372,7 +516,7 @@ Panel {
 
       Column {
         width: parent.width
-        spacing: Style.space(1)
+        spacing: Style.spacing.xxs
 
         Text {
           width: parent.width
@@ -414,7 +558,7 @@ Panel {
       Column {
         id: deploymentsColumn
         width: parent.width
-        spacing: Style.space(4)
+        spacing: Style.spacing.sm
         readonly property int serverIndex: appColumn.serverIndex
         readonly property int appIndex: appColumn.appIndex
 
@@ -428,17 +572,8 @@ Panel {
 
   Component {
     id: deploymentDelegate
-    CursorSurface {
+    NavRow {
       id: depRow
-      width: root.serverColumnWidth
-      implicitHeight: depContent.implicitHeight + Style.spacing.md * 2
-      foreground: root.foreground
-      accent: root.accent
-      // Soft selected fill for the live deployment so the eye lands on
-      // what's happening without needing the cursor.
-      current: Model.isActive(modelData.status)
-      hasCursor: root.cursorActive && root.cursorId === depRow.rowId
-
       required property var modelData
       required property int index
 
@@ -446,69 +581,55 @@ Panel {
         ? parent.serverIndex : 0
       readonly property int appIndex: parent && typeof parent.appIndex === "number"
         ? parent.appIndex : 0
-      readonly property string rowId: root.deploymentCursorId(
-        serverIndex, appIndex, index)
-      readonly property string rowUrl: modelData.deploymentUrl || ""
+      readonly property bool activeDeployment: Model.isActive(modelData.status)
       readonly property color tone: root.statusColor(modelData.status)
-      readonly property bool clickable: rowUrl !== ""
 
-      MouseArea {
-        anchors.fill: parent
-        hoverEnabled: true
-        enabled: depRow.clickable
-        cursorShape: depRow.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor
-        onEntered: root.setCursor(depRow.rowId, depRow.rowUrl)
-        onClicked: if (depRow.clickable) root.openUrl(depRow.rowUrl)
+      rowId: root.deploymentCursorId(serverIndex, appIndex, index)
+      rowUrl: modelData.deploymentUrl || ""
+      // Soft selected fill for live deployments; the cursor adds the shared
+      // hover/focus treatment on top.
+      current: depRow.activeDeployment
+
+      // Status glyph in a fixed slot so every title starts on the same
+      // column whether the state is running, queued, finished, or failed.
+      Text {
+        Layout.alignment: Qt.AlignVCenter
+        Layout.preferredWidth: Style.space(18)
+        textFormat: Text.PlainText
+        text: Model.statusGlyph(modelData.status)
+        color: depRow.tone
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.heading
+        horizontalAlignment: Text.AlignHCenter
       }
 
-      RowLayout {
-        id: depContent
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.leftMargin: Style.space(8)
-        anchors.rightMargin: Style.space(10)
-        spacing: Style.space(10)
+      ColumnLayout {
+        Layout.fillWidth: true
+        spacing: Style.spacing.xxs
 
-        // Status accent rail — reads faster than a lone glyph in a dense list.
-        Rectangle {
-          Layout.alignment: Qt.AlignVCenter
-          width: Style.space(3)
-          height: Math.max(Style.space(28), depLabels.implicitHeight)
-          radius: width / 2
-          color: depRow.tone
-          opacity: Model.isActive(modelData.status) ? 1.0 : 0.7
+        Text {
+          Layout.fillWidth: true
+          text: Model.stripMarkup(Model.deploymentTitle(modelData))
+          textFormat: Text.PlainText
+          color: root.foreground
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.body
+          font.bold: depRow.activeDeployment
+          wrapMode: Text.WordWrap
+          maximumLineCount: 2
+          elide: Text.ElideRight
         }
 
-        ColumnLayout {
-          id: depLabels
+        Text {
           Layout.fillWidth: true
-          spacing: Style.space(1)
-
-          Text {
-            Layout.fillWidth: true
-            text: Model.stripMarkup(Model.deploymentTitle(modelData))
-            textFormat: Text.PlainText
-            color: Model.isActive(modelData.status) ? root.foreground : root.dim
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.body
-            font.bold: Model.isActive(modelData.status)
-            wrapMode: Text.WordWrap
-            maximumLineCount: 2
-            elide: Text.ElideRight
-          }
-
-          Text {
-            Layout.fillWidth: true
-            visible: Model.deploymentMeta(modelData) !== ""
-            text: Model.stripMarkup(Model.deploymentMeta(modelData))
-            textFormat: Text.PlainText
-            color: depRow.tone
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-            elide: Text.ElideRight
-            wrapMode: Text.NoWrap
-          }
+          visible: text !== ""
+          text: Model.stripMarkup(Model.deploymentMeta(modelData))
+          textFormat: Text.PlainText
+          color: depRow.tone
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          elide: Text.ElideRight
+          wrapMode: Text.NoWrap
         }
       }
     }

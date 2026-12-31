@@ -11,6 +11,14 @@ vm.createContext(sandbox);
 vm.runInContext(source, sandbox);
 const Model = sandbox;
 
+const GLYPH_ROCKET = String.fromCodePoint(0xF04C5);
+const GLYPH_REFRESH = "\uF021";
+const GLYPH_HOURGLASS = "\uF252";
+const GLYPH_ALERT = "\uF071";
+const GLYPH_CHECK = "\uF00C";
+const GLYPH_TIMES = "\uF00D";
+const GLYPH_BAN = "\uF05E";
+
 function test(name, fn) {
   try {
     fn();
@@ -91,16 +99,30 @@ test("totals sums servers and counts offline", () => {
   assert.equal(t.count, 2);
 });
 
+test("barIcon names the state glyph", () => {
+  assert.equal(Model.barIcon(null), GLYPH_ROCKET);
+  assert.equal(Model.barIcon(Model.parseLine(JSON.stringify(sampleStatus()))), GLYPH_REFRESH);
+  assert.equal(Model.barIcon(Model.parseLine(JSON.stringify({ state: "error", error: "x" }))), GLYPH_ALERT);
+  const queued = Model.parseLine(JSON.stringify(sampleStatus({
+    servers: [{ name: "home", url: "u", online: true, running: 0, queued: 2, failed: 0, apps: [] }],
+  })));
+  assert.equal(Model.barIcon(queued), GLYPH_HOURGLASS);
+  const idle = Model.parseLine(JSON.stringify(sampleStatus({
+    servers: [{ name: "home", url: "u", online: true, running: 0, queued: 0, failed: 0, apps: [] }],
+  })));
+  assert.equal(Model.barIcon(idle), GLYPH_ROCKET);
+});
+
 test("labelText names the running app", () => {
   const status = Model.parseLine(JSON.stringify(sampleStatus()));
-  assert.equal(Model.labelText(status), "\u27F3 website \u23F3 2");
+  assert.equal(Model.labelText(status), "website \u00B7 2 queued");
 });
 
 test("labelText shows only running count without names", () => {
   const status = Model.parseLine(JSON.stringify(sampleStatus({
     servers: [{ name: "home", url: "u", online: true, running: 3, queued: 0, failed: 0, apps: [] }],
   })));
-  assert.equal(Model.labelText(status), "\u27F3 3");
+  assert.equal(Model.labelText(status), "3 running");
 });
 
 test("labelText caps app names and joins", () => {
@@ -111,25 +133,25 @@ test("labelText caps app names and joins", () => {
   const two = Model.parseLine(JSON.stringify(sampleStatus({
     servers: [mk("alpha"), mk("beta")],
   })));
-  assert.equal(Model.labelText(two), "\u27F3 alpha \u00B7 beta");
+  assert.equal(Model.labelText(two), "alpha \u00B7 beta");
   const many = Model.parseLine(JSON.stringify(sampleStatus({
     servers: [mk("alpha"), mk("beta"), mk("gamma")],
   })));
-  assert.equal(Model.labelText(many), "\u27F3 alpha \u00B7 beta \u00B7 +1");
+  assert.equal(Model.labelText(many), "alpha \u00B7 beta \u00B7 +1");
   const long = Model.parseLine(JSON.stringify(sampleStatus({
     servers: [mk("a-very-long-application-name-indeed")],
   })));
-  assert.equal(Model.labelText(long), "\u27F3 a-very-long-a\u2026");
+  assert.equal(Model.labelText(long), "a-very-long-a\u2026");
 });
 
-test("labelText idle and error states", () => {
+test("labelText idle, loading, and error states stay icon-only", () => {
   const idle = Model.parseLine(JSON.stringify(sampleStatus({
     servers: [{ name: "home", url: "u", online: true, running: 0, queued: 0, failed: 0, apps: [] }],
   })));
-  assert.equal(Model.labelText(idle), "\uD83D\uDE80");
-  assert.equal(Model.labelText(null), "\uD83D\uDE80 \u2026");
+  assert.equal(Model.labelText(idle), "");
+  assert.equal(Model.labelText(null), "");
   const err = Model.parseLine(JSON.stringify({ state: "error", error: "x" }));
-  assert.equal(Model.labelText(err), "\uD83D\uDE80 !");
+  assert.equal(Model.labelText(err), "");
 });
 
 test("isIdle only when ok and no activity", () => {
@@ -142,17 +164,23 @@ test("isIdle only when ok and no activity", () => {
   assert.equal(Model.isIdle(Model.parseLine(JSON.stringify({ state: "error", error: "x" }))), false);
 });
 
-test("metaLine combines counts", () => {
-  const status = Model.parseLine(JSON.stringify(sampleStatus()));
-  assert.equal(Model.metaLine(status), "2 servers \u00B7 \u27F3 1 running \u00B7 \u23F3 2 queued \u00B7 1 offline");
+test("metaLine combines live counts and omits old failures", () => {
+  const status = sampleStatus();
+  status.servers[0].failed = 4;
+  assert.equal(
+    Model.metaLine(Model.parseLine(JSON.stringify(status))),
+    "2 servers \u00B7 1 running \u00B7 2 queued \u00B7 1 offline",
+  );
   const idle = Model.parseLine(JSON.stringify(sampleStatus({
     servers: [{ name: "home", url: "u", online: true, running: 0, queued: 0, failed: 0, apps: [] }],
   })));
   assert.equal(Model.metaLine(idle), "1 server");
+  assert.equal(Model.metaLine(null), "");
+  assert.equal(Model.metaLine(Model.parseLine(JSON.stringify({ state: "error", error: "x" }))), "");
 });
 
 test("heroDetail short status pill", () => {
-  assert.equal(Model.heroDetail(null), "\u2026");
+  assert.equal(Model.heroDetail(null), "");
   assert.equal(Model.heroDetail(Model.parseLine(JSON.stringify({ state: "error", error: "x" }))), "Error");
   assert.equal(Model.heroDetail(Model.parseLine(JSON.stringify(sampleStatus()))), "Active");
   const idle = Model.parseLine(JSON.stringify(sampleStatus({
@@ -163,6 +191,23 @@ test("heroDetail short status pill", () => {
     servers: [{ name: "home", url: "u", online: false, running: 0, queued: 0, failed: 0, apps: [] }],
   })));
   assert.equal(Model.heroDetail(offline), "Offline");
+  assert.equal(Model.heroDetail(Model.parseLine(JSON.stringify({ state: "ok", servers: [] }))), "");
+});
+
+test("errorHelp points at config or credentials", () => {
+  assert.equal(Model.errorHelp(null), "");
+  assert.match(
+    Model.errorHelp({ state: "error", error: "config file not found: /x/config.json" }),
+    /^Create the config file shown above/,
+  );
+  assert.match(
+    Model.errorHelp({ state: "error", error: "invalid config: server: token is required" }),
+    /^Fix the config file/,
+  );
+  assert.match(
+    Model.errorHelp({ state: "error", error: "HTTP 401 Unauthorized" }),
+    /^Check the server URL and API token/,
+  );
 });
 
 test("relativeTime buckets", () => {
@@ -181,11 +226,11 @@ test("relativeTime buckets", () => {
 });
 
 test("statusGlyph covers all states", () => {
-  assert.equal(Model.statusGlyph("in_progress"), "\u27F3");
-  assert.equal(Model.statusGlyph("queued"), "\u23F3");
-  assert.equal(Model.statusGlyph("finished"), "\u2713");
-  assert.equal(Model.statusGlyph("failed"), "\u2717");
-  assert.equal(Model.statusGlyph("cancelled"), "\u2298");
+  assert.equal(Model.statusGlyph("in_progress"), GLYPH_REFRESH);
+  assert.equal(Model.statusGlyph("queued"), GLYPH_HOURGLASS);
+  assert.equal(Model.statusGlyph("finished"), GLYPH_CHECK);
+  assert.equal(Model.statusGlyph("failed"), GLYPH_TIMES);
+  assert.equal(Model.statusGlyph("cancelled"), GLYPH_BAN);
   assert.equal(Model.statusGlyph("mystery"), "\u00B7");
 });
 
@@ -212,15 +257,15 @@ test("hostLabel strips scheme and path", () => {
 test("tooltipText lists per-server activity", () => {
   const status = Model.parseLine(JSON.stringify(sampleStatus()));
   const tip = Model.tooltipText(status);
-  assert.match(tip, /home: \u27F3 1 \u23F3 2/);
-  assert.match(tip, /prod: offline/);
+  assert.equal(tip, "Coolify\nhome: " + GLYPH_REFRESH + " 1 " + GLYPH_HOURGLASS + " 2\nprod: offline");
+  assert.equal(Model.tooltipText(null), "Coolify \u2014 loading\u2026");
 });
 
 test("serverLine shows activity or bare host", () => {
   const status = Model.parseLine(JSON.stringify(sampleStatus()));
   assert.equal(
     Model.serverLine(status.servers[0]),
-    "coolify.example.com \u00B7 \u27F3 1 \u23F3 2",
+    "coolify.example.com \u00B7 " + GLYPH_REFRESH + " 1 " + GLYPH_HOURGLASS + " 2",
   );
   assert.equal(Model.serverLine(status.servers[1]), "prod.example.com");
   assert.equal(Model.serverLine(null), "");
@@ -228,7 +273,10 @@ test("serverLine shows activity or bare host", () => {
 
 test("serverActivity omits the host", () => {
   const status = Model.parseLine(JSON.stringify(sampleStatus()));
-  assert.equal(Model.serverActivity(status.servers[0]), "\u27F3 1 \u23F3 2");
+  assert.equal(
+    Model.serverActivity(status.servers[0]),
+    GLYPH_REFRESH + " 1 " + GLYPH_HOURGLASS + " 2",
+  );
   assert.equal(Model.serverActivity(status.servers[1]), "");
   assert.equal(Model.serverActivity(null), "");
 });
@@ -313,6 +361,27 @@ test("shortName truncates with ellipsis", () => {
   assert.equal(Model.shortName("a-very-long-name", 14), "a-very-long-n\u2026");
 });
 
+test("navigableRows lists the host then clickable deployments", () => {
+  const server = sampleStatus().servers[0];
+  server.apps.push({
+    uuid: "u2",
+    name: "api",
+    deployments: [
+      { status: "queued", commit: "abc" },
+      { status: "finished", commit: "def", deploymentUrl: "https://coolify.example.com/deployment/2" },
+    ],
+  });
+  server.apps.push({ uuid: "u3", name: "empty", deployments: [] });
+  const rows = JSON.parse(JSON.stringify(Model.navigableRows(server, 2)));
+  assert.deepEqual(rows, [
+    { id: "server:2", url: "https://coolify.example.com" },
+    { id: "dep:2:0:0", url: "https://coolify.example.com/deployment/1" },
+    { id: "dep:2:1:1", url: "https://coolify.example.com/deployment/2" },
+  ]);
+  assert.equal(Model.navigableRows(null, 0).length, 0);
+  assert.equal(Model.navigableRows({ url: "", apps: [] }, 0).length, 0);
+});
+
 test("stripMarkup removes markup-significant characters", () => {
   assert.equal(Model.stripMarkup("plain"), "plain");
   assert.equal(Model.stripMarkup("<b>x</b>"), "bx/b");
@@ -320,7 +389,10 @@ test("stripMarkup removes markup-significant characters", () => {
   assert.equal(Model.stripMarkup(""), "");
   assert.equal(Model.stripMarkup(null), "");
   // Glyphs used by the widget must pass through untouched.
-  assert.equal(Model.stripMarkup("\u27F3 \u23F3 \uD83D\uDE80"), "\u27F3 \u23F3 \uD83D\uDE80");
+  assert.equal(
+    Model.stripMarkup(GLYPH_ROCKET + " " + GLYPH_REFRESH + " " + GLYPH_ALERT),
+    GLYPH_ROCKET + " " + GLYPH_REFRESH + " " + GLYPH_ALERT,
+  );
 });
 
 test("statusWord humanizes states", () => {

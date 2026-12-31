@@ -46,11 +46,13 @@ BarWidget {
   readonly property bool hideWhenIdle: setting("hideWhenIdle", false) === true
   readonly property bool hasError: status !== null && status.state === "error"
   readonly property bool hasActivity: status !== null && status.state === "ok"
-    && Model.totals(status).running > 0
+    && !Model.isIdle(status)
 
-  // WidgetButton renders with AutoText, which only enters rich-text mode on
-  // a raw "<". Entity-escaped text has no "<" and would draw the entities
-  // verbatim, so the bar label and tooltip strip markup characters instead.
+  // BarIconButton renders the icon in the bar's icon slot and the label in
+  // the bar font. Keep the glyphs from Model.barIcon (Nerd Font) instead of
+  // emoji so the widget matches Quattro's monochrome bar. Strip markup
+  // characters so Coolify-controlled names stay literal in the bar sinks.
+  readonly property string iconText: Model.barIcon(status)
   readonly property string labelText: Model.stripMarkup(Model.labelText(status))
   readonly property string tooltipText: Model.stripMarkup(Model.tooltipText(status))
   readonly property color urgent: bar ? bar.urgent : Color.urgent
@@ -270,16 +272,15 @@ BarWidget {
     }
   }
 
-  WidgetButton {
+  BarIconButton {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: root.labelText
+    text: root.iconText
+    labelText: root.labelText
     foreground: root.hasError ? root.urgent : Color.bar.text
     activeColor: Color.bar.active
     active: root.hasActivity
-    horizontalMargin: 8.5
-    verticalPadding: 6
     tooltipText: root.tooltipText
     onPressed: function(buttonCode) {
       if (buttonCode === Qt.LeftButton || buttonCode === Qt.RightButton)
