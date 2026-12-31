@@ -262,8 +262,12 @@ Panel {
               textFormat: Text.PlainText
               color: root.dim
               font.family: root.fontFamily
-              font.pixelSize: Style.font.body
+              font.pixelSize: Style.font.bodySmall
               wrapMode: Text.WordWrap
+            }
+
+            SkeletonColumn {
+              visible: root.status === null
             }
 
             Text {
@@ -314,6 +318,155 @@ Panel {
         }
       }
     }
+  }
+
+  // Neutral placeholder bar for the loading skeleton; foreground alpha keeps
+  // it legible in every theme.
+  component SkeletonBar: Rectangle {
+    property real barWidth: 0
+    property real barHeight: Style.space(8)
+    width: barWidth
+    height: barHeight
+    implicitWidth: barWidth
+    implicitHeight: barHeight
+    radius: Style.cornerRadius
+    color: Util.alpha(root.foreground, 0.10)
+  }
+
+  // One placeholder server column (header, host row, app group with two
+  // deployment rows) mirroring the real column's rhythm so the panel keeps
+  // its shape when the first snapshot lands. The pulse is skipped when the
+  // shell asks for reduced motion.
+  component SkeletonColumn: Column {
+    id: skeleton
+    width: Math.min(parent ? parent.width : root.serverColumnWidth, root.serverColumnWidth)
+    spacing: Style.spacing.rowGap
+
+    SequentialAnimation on opacity {
+      running: skeleton.visible && !Style.reduceMotion
+      loops: Animation.Infinite
+      NumberAnimation {
+        from: 1.0; to: 0.55
+        duration: 700
+        easing.type: Easing.InOutSine
+      }
+      NumberAnimation {
+        from: 0.55; to: 1.0
+        duration: 700
+        easing.type: Easing.InOutSine
+      }
+    }
+
+    RowLayout {
+      width: parent.width
+      spacing: Style.spacing.lg
+
+      Item {
+        Layout.alignment: Qt.AlignVCenter
+        implicitWidth: Style.space(8)
+        implicitHeight: Style.space(10)
+        Rectangle {
+          anchors.centerIn: parent
+          width: Style.space(8)
+          height: width
+          radius: width / 2
+          color: Util.alpha(root.foreground, 0.10)
+        }
+      }
+
+      SkeletonBar {
+        Layout.alignment: Qt.AlignVCenter
+        barWidth: Style.space(96)
+        barHeight: Style.space(10)
+      }
+    }
+
+    Column {
+      width: parent.width
+      spacing: Style.spacing.xxs
+
+      SkeletonBar {
+        barWidth: skeleton.width * 0.55
+        barHeight: Style.space(10)
+      }
+      SkeletonBar {
+        barWidth: skeleton.width * 0.35
+      }
+    }
+
+    PanelSeparator {
+      width: parent.width
+      foreground: root.foreground
+    }
+
+    Column {
+      width: parent.width
+      spacing: Style.spacing.md
+
+      SkeletonBar {
+        barWidth: skeleton.width * 0.4
+        barHeight: Style.space(12)
+      }
+
+      Column {
+        width: parent.width
+        spacing: Style.spacing.sm
+
+        Repeater {
+          model: 2
+          delegate: Item {
+            id: skeletonRow
+            required property int index
+            width: skeleton.width
+            implicitHeight: rowContent.implicitHeight + Style.spacing.rowPaddingX
+
+            RowLayout {
+              id: rowContent
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.leftMargin: Style.spacing.controlPaddingX
+              anchors.rightMargin: Style.spacing.controlPaddingX
+              anchors.verticalCenter: parent.verticalCenter
+              spacing: Style.spacing.xl
+
+              Rectangle {
+                Layout.alignment: Qt.AlignVCenter
+                width: Style.space(10)
+                height: width
+                radius: width / 2
+                color: Util.alpha(root.foreground, 0.10)
+              }
+
+              Column {
+                Layout.alignment: Qt.AlignVCenter
+                spacing: Style.spacing.xxs
+
+                SkeletonBar {
+                  barWidth: skeleton.width
+                    * (skeletonRow.index === 0 ? 0.62 : 0.48)
+                  barHeight: Style.space(10)
+                }
+                SkeletonBar {
+                  barWidth: skeleton.width * 0.4
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Trailing affordance shared by every clickable row: it signals "opens the
+  // entity in Coolify" and brightens with the row's cursor (Norman signifier).
+  component LinkGlyph: Text {
+    property bool hasCursor: false
+    text: "󰏌"
+    textFormat: Text.PlainText
+    color: hasCursor ? root.foreground : root.dim
+    font.family: root.fontFamily
+    font.pixelSize: Style.font.icon
+    Layout.alignment: Qt.AlignVCenter
   }
 
   // Shared chrome for every clickable row: one cursor contract, one height
@@ -442,14 +595,9 @@ Panel {
           }
         }
 
-        Text {
+        LinkGlyph {
           visible: hostRow.clickable
-          text: "󰏌"
-          textFormat: Text.PlainText
-          color: hostRow.hasCursor ? root.foreground : root.dim
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.icon
-          Layout.alignment: Qt.AlignVCenter
+          hasCursor: hostRow.hasCursor
         }
       }
 
@@ -520,7 +668,7 @@ Panel {
           textFormat: Text.PlainText
           color: root.foreground
           font.family: root.fontFamily
-          font.pixelSize: Style.font.body
+          font.pixelSize: Style.font.subtitle
           font.bold: true
           elide: Text.ElideRight
           wrapMode: Text.NoWrap
@@ -619,6 +767,11 @@ Panel {
           elide: Text.ElideRight
           wrapMode: Text.NoWrap
         }
+      }
+
+      LinkGlyph {
+        visible: depRow.clickable
+        hasCursor: depRow.hasCursor
       }
     }
   }
