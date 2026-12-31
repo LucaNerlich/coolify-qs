@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-31
+
+### Added
+
+- Added a loading skeleton to the panel that mirrors the server-column layout
+  while the first snapshot arrives, pulsing gently unless reduced motion is on.
+- Added an external-link glyph to deployment rows so every clickable row
+  matches the host row's opens-in-Coolify affordance.
+
+### Changed
+
+- App section titles now use the subtitle size, giving servers, apps, and
+  deployment rows a clearer hierarchy.
+
 ## [1.2.0] - 2026-12-31
 
 ### Added
