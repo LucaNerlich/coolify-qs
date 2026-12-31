@@ -3,9 +3,9 @@
 [![GitHub Release](https://img.shields.io/github/v/release/LucaNerlich/coolify-qs)](https://github.com/LucaNerlich/coolify-qs/releases)
 
 Omarchy Quattro bar widget showing deployment activity across your
-[Coolify](https://coolify.io/) servers: the bar shows how many deployments are
-running (`⟳ 1`) and queued (`⏳ 2`), and the panel lists current and recent
-deployments grouped by server and application.
+[Coolify](https://coolify.io/) servers: the bar shows a state icon beside the
+apps currently deploying and the queued count, and the panel lists current and
+recent deployments grouped by server and application.
 
 ## Requirements
 
@@ -52,7 +52,7 @@ coolify-qs watch ──(JSON lines)──▶ SplitParser ─▶ BarWidget ─▶
 
    The widget re-reads the file on every poll, so changes apply within a
    poll interval — no shell restart needed. If the file is missing or
-   invalid the bar shows `🚀 !` with the reason in the panel.
+   invalid the bar shows an urgent alert icon with the reason in the panel.
 
 ### Format
 
@@ -110,18 +110,22 @@ non-x86_64 machine, missing exec bit, whatever — the widget falls back to a
 
 ## Usage
 
-- **Bar**: shows the running application's name (`⟳ website`, up to two
-  names plus an overflow count) and the queued count (`⏳ 2`), or a plain
-  `🚀` when idle. Turns urgent (`🚀 !`) on config errors. Left- or
+- **Bar**: shows a state icon — refresh while deploying, hourglass while
+  queued, rocket when idle or loading, alert on config errors — beside the
+  running application names (up to two names plus an overflow count) and the
+  queued count. Idle, loading, and error states are icon-only. Left- or
   right-click opens the panel.
 - **Panel**:
-  - One column per server. Each application lists its current and recent
-    deployments: status glyph (`⟳` running, `⏳` queued, `✓` finished,
-    `✗` failed, `⊘` cancelled), commit message, short commit sha, and
-    relative time. Long messages wrap inside their column; apps without
-    deployment history collapse into a muted count caption.
-  - Click a deployment row to open it in the Coolify UI; click a server
-    header's host line to open the server.
+  - One column per server. Each server header shows an online/offline dot and
+    an `Offline` label when unreachable; the host row below opens the server.
+    Each application lists its current and recent deployments: status icon
+    (running, queued, finished, failed, cancelled), commit message, short
+    commit sha, and relative time. Live deployments are highlighted; failed
+    deployments use the urgent color. Long messages wrap inside their column;
+    apps without deployment history collapse into a muted count caption.
+  - Click a deployment row to open it in the Coolify UI. Arrow keys move the
+    cursor across rows and server columns, Enter opens the focused row, Tab
+    switches panels, and Esc closes.
   - Offline servers show their error inline.
 - **Notifications**: when a deployment that was running or queued settles,
   a desktop notification appears through the Omarchy notification service:

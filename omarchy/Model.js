@@ -72,36 +72,54 @@ function shortName(name, max) {
   return s.slice(0, max - 1) + "\u2026";
 }
 
-// Bar label: the running app name(s) plus the queued count, or a plain
-// rocket when idle.
+// Icon glyphs from Nerd Font (Font Awesome / Material Design codepoints),
+// matching Quattro's monochrome bar and panel iconography.
+var GLYPH_ROCKET = String.fromCodePoint(0xF04C5);  // nf-md-rocket_launch
+var GLYPH_REFRESH = "\uF021";                     // nf-fa-refresh
+var GLYPH_HOURGLASS = "\uF252";                   // nf-fa-hourglass_half
+var GLYPH_ALERT = "\uF071";                       // nf-fa-exclamation_triangle
+var GLYPH_CHECK = "\uF00C";                       // nf-fa-check
+var GLYPH_TIMES = "\uF00D";                       // nf-fa-times
+var GLYPH_BAN = "\uF05E";                         // nf-fa-ban
+
+// Bar icon: a state glyph for the icon slot beside the label text.
+function barIcon(status) {
+  if (!status) return GLYPH_ROCKET;
+  if (status.state === "error") return GLYPH_ALERT;
+  var t = totals(status);
+  if (t.running > 0) return GLYPH_REFRESH;
+  if (t.queued > 0) return GLYPH_HOURGLASS;
+  return GLYPH_ROCKET;
+}
+
+// Bar label: the running app name(s) plus the queued count, or nothing when
+// idle / loading / error (the icon carries those states).
 function labelText(status) {
-  if (!status) return "\uD83D\uDE80 \u2026";
-  if (status.state === "error") return "\uD83D\uDE80 !";
+  if (!status || status.state === "error") return "";
   var t = totals(status);
   var parts = [];
   if (t.running > 0) {
     var names = runningAppNames(status);
     if (names.length === 0) {
-      parts.push("\u27F3 " + t.running);
+      parts.push(t.running + " running");
     } else {
       var shown = names.slice(0, 2).map(function(n) {
         return shortName(n, 14);
       });
       if (names.length > 2) shown.push("+" + (names.length - 2));
-      parts.push("\u27F3 " + shown.join(" \u00B7 "));
+      parts.push(shown.join(" \u00B7 "));
     }
   }
-  if (t.queued > 0) parts.push("\u23F3 " + t.queued);
-  if (parts.length === 0) return "\uD83D\uDE80";
-  return parts.join(" ");
+  if (t.queued > 0) parts.push(t.queued + " queued");
+  return parts.join(" \u00B7 ");
 }
 
 function tooltipText(status) {
-  if (!status) return "Coolify";
+  if (!status) return "Coolify \u2014 loading\u2026";
   if (status.state === "error")
     return "Coolify \u2014 " + (status.error || "config error");
   var t = totals(status);
-  if (t.running === 0 && t.queued === 0)
+  if (t.running === 0 && t.queued === 0 && t.offline === 0)
     return "Coolify \u2014 idle\nClick to open the panel";
   var lines = ["Coolify"];
   var servers = status.servers || [];
@@ -111,40 +129,32 @@ function tooltipText(status) {
       lines.push(s.name + ": offline");
       continue;
     }
-    var r = Number(s.running) || 0;
-    var q = Number(s.queued) || 0;
-    if (r === 0 && q === 0) {
-      lines.push(s.name + ": idle");
-      continue;
-    }
-    var parts = [];
-    if (r > 0) parts.push("\u27F3 " + r);
-    if (q > 0) parts.push("\u23F3 " + q);
-    lines.push(s.name + ": " + parts.join(" "));
+    var activity = serverActivity(s);
+    lines.push(s.name + ": " + (activity !== "" ? activity : "idle"));
   }
   return lines.join("\n");
 }
 
-// Panel hero meta line, e.g. "2 servers · ⟳ 1 running · ⏳ 2 queued".
+// Panel hero meta line, e.g. "2 servers · 1 running · 2 queued". Failed
+// deployments stay on their rows: a failure from days ago must not read as
+// live activity in the hero.
 function metaLine(status) {
-  if (!status) return "\u2026";
-  if (status.state === "error") return "Config error";
+  if (!status || status.state !== "ok") return "";
   var t = totals(status);
   var parts = [];
   if (t.count > 0) parts.push(t.count === 1 ? "1 server" : t.count + " servers");
-  if (t.running > 0) parts.push("\u27F3 " + t.running + " running");
-  if (t.queued > 0) parts.push("\u23F3 " + t.queued + " queued");
-  if (t.failed > 0) parts.push("\u2717 " + t.failed + " failed");
+  if (t.running > 0) parts.push(t.running + " running");
+  if (t.queued > 0) parts.push(t.queued + " queued");
   if (t.offline > 0) parts.push(t.offline + " offline");
-  if (parts.length === 0) return "All idle";
   return parts.join(" \u00B7 ");
 }
 
-// Short status for PanelHero's detail pill ("IDLE", "ACTIVE", "ERROR").
+// Short status for PanelHero's detail pill ("Idle", "Active", "Error").
 function heroDetail(status) {
-  if (!status) return "\u2026";
+  if (!status) return "";
   if (status.state === "error") return "Error";
   var t = totals(status);
+  if (t.count === 0) return "";
   if (t.running > 0 || t.queued > 0) return "Active";
   if (t.offline > 0 && t.online === 0) return "Offline";
   return "Idle";
@@ -154,6 +164,23 @@ function isIdle(status) {
   if (!status || status.state !== "ok") return false;
   var t = totals(status);
   return t.running === 0 && t.queued === 0;
+}
+
+// Actionable hint under a top-level panel error. Match the ConfigError
+// prefixes emitted by the backend instead of looking for "config" in the
+// message, so custom config paths (COOLIFY_QS_CONFIG) classify correctly.
+function errorHelp(status) {
+  if (!status || status.state !== "error") return "";
+  var msg = String(status.error || "").toLowerCase();
+  var isConfig = msg.indexOf("config file ") === 0
+    || msg.indexOf("invalid config:") === 0
+    || msg.indexOf("failed to read ") === 0
+    || msg.indexOf("failed to parse ") === 0;
+  if (!isConfig)
+    return "Check the server URL and API token, then wait for the next poll.";
+  return msg.indexOf("not found") >= 0
+    ? "Create the config file shown above with your servers and tokens."
+    : "Fix the config file; changes apply on the next poll.";
 }
 
 // Compact relative time for an ISO timestamp ("5m ago", "2d ago", …).
@@ -179,11 +206,11 @@ function relativeTime(iso) {
 
 function statusGlyph(status) {
   switch (String(status || "")) {
-    case "in_progress": return "\u27F3";
-    case "queued": return "\u23F3";
-    case "finished": return "\u2713";
-    case "failed": return "\u2717";
-    case "cancelled": return "\u2298";
+    case "in_progress": return GLYPH_REFRESH;
+    case "queued": return GLYPH_HOURGLASS;
+    case "finished": return GLYPH_CHECK;
+    case "failed": return GLYPH_TIMES;
+    case "cancelled": return GLYPH_BAN;
     default: return "\u00B7";
   }
 }
@@ -205,20 +232,20 @@ function hostLabel(url) {
   return slash >= 0 ? u.slice(0, slash) : u;
 }
 
-// Per-server activity caption without the host, e.g. "⟳ 1 · ⏳ 2".
-// Empty when the server is idle or offline.
+// Per-server activity caption without the host, e.g. refresh 1, hourglass 2
+// using the bar's Nerd Font glyphs. Empty when the server is idle or offline.
 function serverActivity(server) {
   if (!server || !server.online) return "";
   var r = Number(server.running) || 0;
   var q = Number(server.queued) || 0;
   var parts = [];
-  if (r > 0) parts.push("\u27F3 " + r);
-  if (q > 0) parts.push("\u23F3 " + q);
+  if (r > 0) parts.push(GLYPH_REFRESH + " " + r);
+  if (q > 0) parts.push(GLYPH_HOURGLASS + " " + q);
   return parts.join(" ");
 }
 
 // Server subline: host plus per-server activity, e.g.
-// "coolify.example.com · ⟳ 1 · ⏳ 2".
+// "coolify.example.com · <refresh> 1 · <hourglass> 2".
 function serverLine(server) {
   if (!server) return "";
   var host = hostLabel(server.url);
@@ -291,6 +318,27 @@ function appsWithDeployments(apps) {
   return out;
 }
 
+// Clickable rows in one server column, in visual order: the server host row
+// followed by deployment rows that have a Coolify URL. Ids are derived from
+// those stable URLs, not list positions, so a prepended/removed deployment
+// never retargets the cursor. Panel.qml builds the same ids for row chrome.
+function navigableRows(server) {
+  var out = [];
+  if (!server) return out;
+  var hostUrl = String(server.url || "");
+  if (hostUrl !== "") out.push({ id: "server:" + hostUrl, url: hostUrl });
+  var shown = appsWithDeployments(server.apps);
+  for (var i = 0; i < shown.length; i++) {
+    var deps = shown[i] && Array.isArray(shown[i].deployments) ? shown[i].deployments : [];
+    for (var j = 0; j < deps.length; j++) {
+      var dep = deps[j] || {};
+      var depUrl = String(dep.deploymentUrl || "");
+      if (depUrl !== "") out.push({ id: "dep:" + depUrl, url: depUrl });
+    }
+  }
+  return out;
+}
+
 function statusWord(status) {
   switch (String(status || "")) {
     case "in_progress": return "running";
@@ -314,10 +362,11 @@ function stripMarkup(value) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    parseLine, totals, labelText, tooltipText, metaLine, heroDetail,
-    isIdle, relativeTime, statusGlyph, isActive, shortSha, hostLabel,
-    serverActivity, serverLine, deploymentTitle, deploymentMeta,
-    deploymentText, statusWord, collapseWhitespace, appsWithDeployments,
-    runningAppNames, shortName, stripMarkup
+    parseLine, totals, barIcon, labelText, tooltipText, metaLine,
+    heroDetail, errorHelp, isIdle, relativeTime, statusGlyph, isActive,
+    shortSha, hostLabel, serverActivity, serverLine, deploymentTitle,
+    deploymentMeta, deploymentText, statusWord, collapseWhitespace,
+    appsWithDeployments, navigableRows, runningAppNames, shortName,
+    stripMarkup
   };
 }
