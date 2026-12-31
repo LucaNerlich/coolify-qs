@@ -113,8 +113,8 @@ non-x86_64 machine, missing exec bit, whatever — the widget falls back to a
 - **Bar**: shows a state icon — refresh while deploying, hourglass while
   queued, rocket when idle or loading, alert on config errors — beside the
   running application names (up to two names plus an overflow count) and the
-  queued count. Idle and error states are icon-only. Left- or right-click opens
-  the panel.
+  queued count. Idle, loading, and error states are icon-only. Left- or
+  right-click opens the panel.
 - **Panel**:
   - One column per server. Each server header shows an online/offline dot and
     an `Offline` label when unreachable; the host row below opens the server.

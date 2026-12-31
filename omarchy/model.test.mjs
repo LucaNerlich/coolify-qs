@@ -205,7 +205,23 @@ test("errorHelp points at config or credentials", () => {
     /^Fix the config file/,
   );
   assert.match(
+    Model.errorHelp({ state: "error", error: "failed to parse /tmp/coolify.json: expected value" }),
+    /^Fix the config file/,
+  );
+  assert.match(
+    Model.errorHelp({ state: "error", error: "failed to read /tmp/coolify.json: permission denied" }),
+    /^Fix the config file/,
+  );
+  assert.match(
+    Model.errorHelp({ state: "error", error: "config file /tmp/coolify.json is larger than 1048576 bytes" }),
+    /^Fix the config file/,
+  );
+  assert.match(
     Model.errorHelp({ state: "error", error: "HTTP 401 Unauthorized" }),
+    /^Check the server URL and API token/,
+  );
+  assert.match(
+    Model.errorHelp({ state: "error", error: "network error: connection refused" }),
     /^Check the server URL and API token/,
   );
 });
@@ -372,14 +388,37 @@ test("navigableRows lists the host then clickable deployments", () => {
     ],
   });
   server.apps.push({ uuid: "u3", name: "empty", deployments: [] });
-  const rows = JSON.parse(JSON.stringify(Model.navigableRows(server, 2)));
+  const rows = JSON.parse(JSON.stringify(Model.navigableRows(server)));
   assert.deepEqual(rows, [
-    { id: "server:2", url: "https://coolify.example.com" },
-    { id: "dep:2:0:0", url: "https://coolify.example.com/deployment/1" },
-    { id: "dep:2:1:1", url: "https://coolify.example.com/deployment/2" },
+    { id: "server:https://coolify.example.com", url: "https://coolify.example.com" },
+    { id: "dep:https://coolify.example.com/deployment/1", url: "https://coolify.example.com/deployment/1" },
+    { id: "dep:https://coolify.example.com/deployment/2", url: "https://coolify.example.com/deployment/2" },
   ]);
-  assert.equal(Model.navigableRows(null, 0).length, 0);
-  assert.equal(Model.navigableRows({ url: "", apps: [] }, 0).length, 0);
+  assert.equal(Model.navigableRows(null).length, 0);
+  assert.equal(Model.navigableRows({ url: "", apps: [] }).length, 0);
+});
+
+test("navigableRows keeps ids stable when a deployment is prepended", () => {
+  const server = sampleStatus().servers[0];
+  const before = JSON.parse(JSON.stringify(Model.navigableRows(server)));
+  const original = before.find(row => row.url === "https://coolify.example.com/deployment/1");
+  assert.ok(original);
+  const host = before.find(row => row.url === "https://coolify.example.com");
+  assert.ok(host);
+
+  server.apps[0].deployments.unshift({
+    status: "queued",
+    commit: "new",
+    commitMessage: "newest",
+    deploymentUrl: "https://coolify.example.com/deployment/9",
+  });
+  const after = JSON.parse(JSON.stringify(Model.navigableRows(server)));
+  const same = after.find(row => row.id === original.id);
+  assert.ok(same);
+  assert.equal(same.url, original.url);
+  assert.equal(after.find(row => row.id === host.id).url, host.url);
+  assert.equal(after[1].url, "https://coolify.example.com/deployment/9");
+  assert.notEqual(after[1].id, original.id);
 });
 
 test("stripMarkup removes markup-significant characters", () => {

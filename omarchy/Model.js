@@ -149,7 +149,7 @@ function metaLine(status) {
   return parts.join(" \u00B7 ");
 }
 
-// Short status for PanelHero's detail pill ("IDLE", "ACTIVE", "ERROR").
+// Short status for PanelHero's detail pill ("Idle", "Active", "Error").
 function heroDetail(status) {
   if (!status) return "";
   if (status.state === "error") return "Error";
@@ -166,18 +166,21 @@ function isIdle(status) {
   return t.running === 0 && t.queued === 0;
 }
 
-// Actionable hint under a top-level panel error. Config errors point at the
-// config file; server errors point at the credentials instead of pretending
-// the config is missing.
+// Actionable hint under a top-level panel error. Match the ConfigError
+// prefixes emitted by the backend instead of looking for "config" in the
+// message, so custom config paths (COOLIFY_QS_CONFIG) classify correctly.
 function errorHelp(status) {
   if (!status || status.state !== "error") return "";
   var msg = String(status.error || "").toLowerCase();
-  if (msg.indexOf("config") >= 0) {
-    return msg.indexOf("not found") >= 0
-      ? "Create the config file shown above with your servers and tokens."
-      : "Fix the config file; changes apply on the next poll.";
-  }
-  return "Check the server URL and API token, then wait for the next poll.";
+  var isConfig = msg.indexOf("config file ") === 0
+    || msg.indexOf("invalid config:") === 0
+    || msg.indexOf("failed to read ") === 0
+    || msg.indexOf("failed to parse ") === 0;
+  if (!isConfig)
+    return "Check the server URL and API token, then wait for the next poll.";
+  return msg.indexOf("not found") >= 0
+    ? "Create the config file shown above with your servers and tokens."
+    : "Fix the config file; changes apply on the next poll.";
 }
 
 // Compact relative time for an ISO timestamp ("5m ago", "2d ago", …).
@@ -229,8 +232,8 @@ function hostLabel(url) {
   return slash >= 0 ? u.slice(0, slash) : u;
 }
 
-// Per-server activity caption without the host, e.g. "⟳ 1  ⏳ 2" in the
-// bar's Nerd Font glyphs. Empty when the server is idle or offline.
+// Per-server activity caption without the host, e.g. refresh 1, hourglass 2
+// using the bar's Nerd Font glyphs. Empty when the server is idle or offline.
 function serverActivity(server) {
   if (!server || !server.online) return "";
   var r = Number(server.running) || 0;
@@ -242,7 +245,7 @@ function serverActivity(server) {
 }
 
 // Server subline: host plus per-server activity, e.g.
-// "coolify.example.com · ⟳ 1 · ⏳ 2".
+// "coolify.example.com · <refresh> 1 · <hourglass> 2".
 function serverLine(server) {
   if (!server) return "";
   var host = hostLabel(server.url);
@@ -316,21 +319,21 @@ function appsWithDeployments(apps) {
 }
 
 // Clickable rows in one server column, in visual order: the server host row
-// followed by deployment rows that have a Coolify URL. Ids match the cursor
-// ids built in Panel.qml so keyboard and mouse share one cursor model.
-function navigableRows(server, serverIndex) {
+// followed by deployment rows that have a Coolify URL. Ids are derived from
+// those stable URLs, not list positions, so a prepended/removed deployment
+// never retargets the cursor. Panel.qml builds the same ids for row chrome.
+function navigableRows(server) {
   var out = [];
   if (!server) return out;
-  var s = Number(serverIndex) || 0;
   var hostUrl = String(server.url || "");
-  if (hostUrl !== "") out.push({ id: "server:" + s, url: hostUrl });
+  if (hostUrl !== "") out.push({ id: "server:" + hostUrl, url: hostUrl });
   var shown = appsWithDeployments(server.apps);
   for (var i = 0; i < shown.length; i++) {
     var deps = shown[i] && Array.isArray(shown[i].deployments) ? shown[i].deployments : [];
     for (var j = 0; j < deps.length; j++) {
       var dep = deps[j] || {};
       var depUrl = String(dep.deploymentUrl || "");
-      if (depUrl !== "") out.push({ id: "dep:" + s + ":" + i + ":" + j, url: depUrl });
+      if (depUrl !== "") out.push({ id: "dep:" + depUrl, url: depUrl });
     }
   }
   return out;

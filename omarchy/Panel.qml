@@ -56,16 +56,16 @@ Panel {
     return false
   }
 
-  function serverCursorId(serverIndex) {
-    return "server:" + serverIndex
+  function hostCursorId(url) {
+    return "server:" + String(url || "")
   }
 
-  function deploymentCursorId(serverIndex, appIndex, depIndex) {
-    return "dep:" + serverIndex + ":" + appIndex + ":" + depIndex
+  function deploymentCursorId(url) {
+    return "dep:" + String(url || "")
   }
 
   function serverRows(serverIndex) {
-    return Model.navigableRows(root.servers[serverIndex], serverIndex)
+    return Model.navigableRows(root.servers[serverIndex])
   }
 
   function focusCursor(id, fallbackUrl, viaMouse) {
@@ -173,7 +173,10 @@ Panel {
 
   onOpenedChanged: if (opened) {
     root.clearCursor()
-    if (panelFlick) panelFlick.contentY = 0
+    if (panelFlick) {
+      panelFlick.contentX = 0
+      panelFlick.contentY = 0
+    }
   }
   onServersChanged: root.syncCursor()
 
@@ -362,13 +365,11 @@ Panel {
       spacing: Style.spacing.rowGap
 
       required property var modelData
-      required property int index
-      readonly property int serverIndex: index
 
       readonly property var shownApps: Model.appsWithDeployments(modelData.apps)
       readonly property int hiddenAppCount: (modelData.apps || []).length - shownApps.length
-      readonly property string hostId: root.serverCursorId(serverIndex)
       readonly property string hostUrl: String(modelData.url || "")
+      readonly property string hostId: root.hostCursorId(hostUrl)
       readonly property bool online: modelData.online === true
 
       // ---- Server header -------------------------------------------------
@@ -499,15 +500,10 @@ Panel {
   Component {
     id: appDelegate
     Column {
-      id: appColumn
       width: root.serverColumnWidth
       spacing: Style.spacing.md
 
       required property var modelData
-      required property int index
-      readonly property int appIndex: index
-      readonly property int serverIndex: parent && typeof parent.serverIndex === "number"
-        ? parent.serverIndex : 0
 
       PanelSeparator {
         width: parent.width
@@ -556,11 +552,8 @@ Panel {
       }
 
       Column {
-        id: deploymentsColumn
         width: parent.width
         spacing: Style.spacing.sm
-        readonly property int serverIndex: appColumn.serverIndex
-        readonly property int appIndex: appColumn.appIndex
 
         Repeater {
           model: modelData.deployments || []
@@ -575,16 +568,11 @@ Panel {
     NavRow {
       id: depRow
       required property var modelData
-      required property int index
 
-      readonly property int serverIndex: parent && typeof parent.serverIndex === "number"
-        ? parent.serverIndex : 0
-      readonly property int appIndex: parent && typeof parent.appIndex === "number"
-        ? parent.appIndex : 0
       readonly property bool activeDeployment: Model.isActive(modelData.status)
       readonly property color tone: root.statusColor(modelData.status)
 
-      rowId: root.deploymentCursorId(serverIndex, appIndex, index)
+      rowId: root.deploymentCursorId(rowUrl)
       rowUrl: modelData.deploymentUrl || ""
       // Soft selected fill for live deployments; the cursor adds the shared
       // hover/focus treatment on top.
